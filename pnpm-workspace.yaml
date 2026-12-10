@@ -1,0 +1,6 @@
+packages:
+  - ui
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - jsdom@31.2.0

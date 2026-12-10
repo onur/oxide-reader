@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "./App.tsx";
+import { mockGets } from "./test/api";
+import { render } from "./test/render";
+
+vi.mock("@/src/api", () => ({
+  api: {
+    GET: vi.fn(),
+    POST: vi.fn(),
+    PATCH: vi.fn(),
+    DELETE: vi.fn(),
+  },
+}));
+
+function mockSystemTheme(initialDark: boolean) {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches: initialDark,
+    media: "(prefers-color-scheme: dark)",
+    onchange: null,
+    addListener: (listener: () => void) => listeners.add(listener),
+    removeListener: (listener: () => void) => listeners.delete(listener),
+    addEventListener: (_event: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_event: string, listener: () => void) => listeners.delete(listener),
+    dispatchEvent: () => false,
+  };
+
+  window.matchMedia = vi.fn(() => query as unknown as MediaQueryList);
+
+  return {
+    setDark(dark: boolean) {
+      query.matches = dark;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+}
+
+function themeItems() {
+  return [...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-radio-item"]')];
+}
+
+async function chooseTheme(label: string) {
+  if (themeItems().length === 0) {
+    const trigger = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Theme"),
+    );
+    expect(trigger).not.toBeUndefined();
+
+    await act(async () => {
+      trigger?.click();
+    });
+  }
+
+  const item = themeItems().find((candidate) => candidate.textContent?.includes(label));
+  expect(item).not.toBeUndefined();
+
+  await act(async () => {
+    item?.click();
+  });
+}
+
+afterEach(() => {
+  document.documentElement.classList.remove("dark");
+  document.documentElement.style.colorScheme = "";
+});
+
+describe("theme", () => {
+  it("uses the system theme by default and follows system changes", async () => {
+    mockGets({ entries: [] });
+    const system = mockSystemTheme(true);
+
+    await render(<App />);
+
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("theme")).toBeNull();
+
+    await act(async () => {
+      system.setDark(false);
+    });
+
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it("switches theme from the sidebar and remembers the choice", async () => {
+    mockGets({ entries: [] });
+    mockSystemTheme(true);
+
+    await render(<App />);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    await chooseTheme("Light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(localStorage.getItem("theme")).toBe("light");
+
+    await chooseTheme("Dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("theme")).toBe("dark");
+
+    await chooseTheme("System");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("theme")).toBe("system");
+
+    mockSystemTheme(true);
+    const second = await render(<App />);
+    await chooseTheme("Light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    second.unmount();
+
+    mockSystemTheme(true);
+    const third = await render(<App />);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    third.unmount();
+  });
+});

@@ -1,0 +1,19 @@
+{
+  "name": "oxide-reader",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "build": "pnpm --filter ui build && cargo build --manifest-path api/Cargo.toml --release",
+    "dev:api": "cargo run --manifest-path api/Cargo.toml",
+    "dev:ui": "pnpm --filter ui dev",
+    "check": "biome check . && pnpm lint",
+    "check:api": "pnpm --filter ui check:api",
+    "format": "biome check --write .",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.8"
+  }
+}

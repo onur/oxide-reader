@@ -1,0 +1,4 @@
+/target
+/oxide-reader.db*
+node_modules/
+ui/dist/
