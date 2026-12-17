@@ -401,7 +401,10 @@ export function Entries({
                     {entry.title ?? entry.url ?? "(untitled)"}
                   </span>
                   {publishedAt ? (
-                    <time dateTime={publishedAt} className="shrink-0 text-xs text-muted-foreground">
+                    <time
+                      dateTime={publishedAt}
+                      className="hidden shrink-0 text-xs text-muted-foreground md:inline"
+                    >
                       {relativeTime(publishedAt, now)}
                     </time>
                   ) : null}

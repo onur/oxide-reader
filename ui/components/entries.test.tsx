@@ -125,6 +125,8 @@ describe("Entries", () => {
     const time = container.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe("2025-12-01T10:00:00Z");
     expect(time?.textContent).toBe(relativeTime("2025-12-01T10:00:00Z"));
+    expect(time?.className).toContain("hidden");
+    expect(time?.className).toContain("md:inline");
   });
 
   it("shows unread entry titles bold and read entry titles normal", async () => {
