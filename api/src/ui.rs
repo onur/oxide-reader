@@ -198,6 +198,17 @@ mod tests {
     fn hashed_assets_are_cached_immutably_and_a_shell_is_not() {
         assert_eq!(cache_control("assets/index-abc123.js"), IMMUTABLE);
         assert_eq!(cache_control("index.html"), "no-cache");
+        for asset in [
+            "manifest.webmanifest",
+            "sw.js",
+            "registerSW.js",
+            "icon-192.png",
+            "icon-512.png",
+            "icon-maskable-512.png",
+            "apple-touch-icon.png",
+        ] {
+            assert_eq!(cache_control(asset), "no-cache", "{asset}");
+        }
     }
 
     #[cfg(not(debug_assertions))]
@@ -206,6 +217,12 @@ mod tests {
         assert_eq!(content_type("index.html"), "text/html");
         assert_eq!(content_type("assets/index-abc123.js"), "text/javascript");
         assert_eq!(content_type("assets/index-abc123.css"), "text/css");
+        assert_eq!(content_type("sw.js"), "text/javascript");
+        assert_eq!(
+            content_type("manifest.webmanifest"),
+            "application/manifest+json"
+        );
+        assert_eq!(content_type("icon-192.png"), "image/png");
         assert_eq!(content_type("logo.png"), "image/png");
         assert_eq!(content_type("data.unknown-ext"), "application/octet-stream");
     }
@@ -242,6 +259,36 @@ mod tests {
 
     #[cfg(not(debug_assertions))]
     #[tokio::test]
+    async fn pwa_assets_are_served_with_revalidation_and_correct_types() {
+        if assets::Ui::get("index.html").is_none() {
+            return; // `ui/dist` was never built; nothing to assert.
+        }
+        for (asset, mime) in [
+            ("manifest.webmanifest", "application/manifest+json"),
+            ("sw.js", "text/javascript"),
+            ("registerSW.js", "text/javascript"),
+            ("icon-192.png", "image/png"),
+            ("icon-512.png", "image/png"),
+            ("icon-maskable-512.png", "image/png"),
+            ("apple-touch-icon.png", "image/png"),
+        ] {
+            let response = get_uri(&format!("/{asset}")).await;
+            assert_eq!(response.status(), StatusCode::OK, "{asset}");
+            assert_eq!(
+                response.headers().get(header::CONTENT_TYPE).unwrap(),
+                mime,
+                "{asset}"
+            );
+            assert_eq!(
+                response.headers().get(header::CACHE_CONTROL).unwrap(),
+                "no-cache",
+                "{asset}"
+            );
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[tokio::test]
     async fn the_spa_shell_answers_client_side_routes() {
         if assets::Ui::get("index.html").is_none() {
             return; // `ui/dist` was never built; nothing to assert.
@@ -257,6 +304,15 @@ mod tests {
             "no-cache"
         );
         let body = response.into_body().collect().await.unwrap().to_bytes();
-        assert!(body.starts_with(b"<!DOCTYPE html>"), "shell is index.html");
+        assert!(body.starts_with(b"<!doctype html>"), "shell is index.html");
+        let shell = String::from_utf8(body.to_vec()).unwrap();
+        assert!(
+            shell.contains(r#"href="/manifest.webmanifest""#),
+            "shell links the web app manifest"
+        );
+        assert!(
+            shell.contains(r#"src="/registerSW.js""#),
+            "shell registers the service worker"
+        );
     }
 }
