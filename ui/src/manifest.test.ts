@@ -11,7 +11,7 @@ describe("web app manifest", () => {
       start_url: "/",
       scope: "/",
       display: "standalone",
-      theme_color: "#1447e6",
+      theme_color: "#ffffff",
       background_color: "#1447e6",
     });
   });
