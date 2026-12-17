@@ -24,6 +24,9 @@ function applyTheme(theme: Theme) {
   const dark = theme === "dark" || (theme === "system" && query.matches);
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? "#0a0a0a" : "#ffffff");
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

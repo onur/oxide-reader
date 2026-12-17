@@ -64,19 +64,30 @@ async function chooseTheme(label: string) {
   });
 }
 
+function mockThemeColorMeta() {
+  const meta = document.createElement("meta");
+  meta.name = "theme-color";
+  meta.content = "#ffffff";
+  document.head.append(meta);
+  return meta;
+}
+
 afterEach(() => {
   document.documentElement.classList.remove("dark");
   document.documentElement.style.colorScheme = "";
+  document.head.querySelector('meta[name="theme-color"]')?.remove();
 });
 
 describe("theme", () => {
   it("uses the system theme by default and follows system changes", async () => {
     mockGets({ entries: [] });
     const system = mockSystemTheme(true);
+    const meta = mockThemeColorMeta();
 
     await render(<App />);
 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(meta.content).toBe("#0a0a0a");
     expect(localStorage.getItem("theme")).toBeNull();
 
     await act(async () => {
@@ -84,21 +95,26 @@ describe("theme", () => {
     });
 
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(meta.content).toBe("#ffffff");
   });
 
   it("switches theme from the sidebar and remembers the choice", async () => {
     mockGets({ entries: [] });
     mockSystemTheme(true);
+    const meta = mockThemeColorMeta();
 
     await render(<App />);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(meta.content).toBe("#0a0a0a");
 
     await chooseTheme("Light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(meta.content).toBe("#ffffff");
     expect(localStorage.getItem("theme")).toBe("light");
 
     await chooseTheme("Dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(meta.content).toBe("#0a0a0a");
     expect(localStorage.getItem("theme")).toBe("dark");
 
     await chooseTheme("System");
