@@ -24,8 +24,8 @@ pub(crate) const FEED_LIMIT_MB: usize = 10;
 /// The largest feed accepted in bytes; anything above it is rejected instead of
 /// buffered.
 pub(crate) const FEED_LIMIT: usize = FEED_LIMIT_MB * 1024 * 1024;
-/// The largest site page or icon accepted; both are best effort.
-const ASSET_LIMIT: usize = 256 * 1024;
+/// The largest site page prefix and icon accepted; both are best effort.
+pub(crate) const ASSET_LIMIT: usize = 256 * 1024;
 /// The largest favicon dimension stored; the UI shows icons at 16px.
 const FAVICON_MAX_DIMENSION: u32 = 64;
 /// The largest source favicon dimension decoded, to bound decoder memory.
@@ -170,6 +170,22 @@ fn entry_content(entry: &feed_rs::model::Entry) -> Option<String> {
     Some(sanitize::content(body))
 }
 
+/// Reads at most the first `limit` bytes of the body.
+async fn read_prefix(
+    mut response: Response,
+    limit: usize,
+) -> std::result::Result<Vec<u8>, reqwest::Error> {
+    let mut body = Vec::new();
+    while body.len() < limit {
+        let Some(chunk) = response.chunk().await? else {
+            break;
+        };
+        let remaining = limit - body.len();
+        body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+    }
+    Ok(body)
+}
+
 /// Reads the body, returning `None` when it is larger than `limit` bytes.
 async fn read_capped(
     mut response: Response,
@@ -242,7 +258,7 @@ async fn declared_icons(site: &Url) -> Vec<Url> {
         Ok(response) => response,
         Err(_) => return Vec::new(),
     };
-    let Some(body) = read_capped(response, ASSET_LIMIT).await.ok().flatten() else {
+    let Ok(body) = read_prefix(response, ASSET_LIMIT).await else {
         return Vec::new();
     };
     let document = Html::parse_document(&String::from_utf8_lossy(&body));

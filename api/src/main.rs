@@ -371,6 +371,21 @@ mod tests {
         ([(CONTENT_TYPE, "image/png")], INVALID_FAVICON)
     }
 
+    async fn mock_feed_with_large_page(State(site): State<String>) -> impl IntoResponse {
+        feed_response(&site, "/large-page")
+    }
+
+    /// A site whose HTML page is larger than the favicon fetch reads, with its
+    /// declared icon near the top.
+    async fn mock_site_with_large_page(State(site): State<String>) -> impl IntoResponse {
+        Html(format!(
+            r#"<!doctype html><html><head>
+               <link rel="icon" href="{site}/favicon.png">
+               </head><body>{}</body></html>"#,
+            "x".repeat(crate::feed_fetch::ASSET_LIMIT + 1)
+        ))
+    }
+
     async fn mock_feed_with_svg_icon(State(site): State<String>) -> impl IntoResponse {
         feed_response(&site, "/svg-icon")
     }
@@ -451,6 +466,11 @@ mod tests {
                 axum::routing::get(mock_site_with_invalid_icon),
             )
             .route("/invalid.png", axum::routing::get(mock_invalid_favicon))
+            .route(
+                "/feed-large-page.xml",
+                axum::routing::get(mock_feed_with_large_page),
+            )
+            .route("/large-page", axum::routing::get(mock_site_with_large_page))
             .route(
                 "/feed-svg-icon.xml",
                 axum::routing::get(mock_feed_with_svg_icon),
@@ -1676,6 +1696,23 @@ mod tests {
         let site = feed_site(false).await;
 
         let (status, body) = create_feed(&app, &format!("{site}/feed-svg-icon.xml"), 0).await;
+
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let feed = body_json(&body);
+        assert_png_favicon(&feed);
+    }
+
+    #[tokio::test]
+    async fn a_large_site_page_still_declares_its_favicon() {
+        let (app, _database) = test_app("feeds-large-page").await;
+        let site = feed_site(false).await;
+
+        let (status, body) = create_feed(&app, &format!("{site}/feed-large-page.xml"), 0).await;
 
         assert_eq!(
             status,
