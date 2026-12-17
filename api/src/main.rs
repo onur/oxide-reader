@@ -371,6 +371,26 @@ mod tests {
         ([(CONTENT_TYPE, "image/png")], INVALID_FAVICON)
     }
 
+    async fn mock_feed_with_svg_icon(State(site): State<String>) -> impl IntoResponse {
+        feed_response(&site, "/svg-icon")
+    }
+
+    async fn mock_site_with_svg_icon(State(site): State<String>) -> impl IntoResponse {
+        Html(format!(
+            r#"<!doctype html><html><head>
+               <link rel="icon" type="image/svg+xml" href="{site}/icon.svg">
+               <link rel="apple-touch-icon" href="{site}/favicon.png">
+               </head></html>"#
+        ))
+    }
+
+    async fn mock_svg_icon() -> impl IntoResponse {
+        (
+            [(CONTENT_TYPE, "image/svg+xml")],
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>"#,
+        )
+    }
+
     /// A website serving a feed, its HTML page, and optionally a favicon, on a
     /// port the system picks so tests never depend on a fixed port or network.
     async fn feed_site(with_favicon: bool) -> String {
@@ -431,6 +451,12 @@ mod tests {
                 axum::routing::get(mock_site_with_invalid_icon),
             )
             .route("/invalid.png", axum::routing::get(mock_invalid_favicon))
+            .route(
+                "/feed-svg-icon.xml",
+                axum::routing::get(mock_feed_with_svg_icon),
+            )
+            .route("/svg-icon", axum::routing::get(mock_site_with_svg_icon))
+            .route("/icon.svg", axum::routing::get(mock_svg_icon))
             .route("/{*path}", axum::routing::get(mock_feed))
             .with_state(site.clone());
         tokio::spawn(async move {
@@ -1642,6 +1668,23 @@ mod tests {
         let feed = body_json(&body);
         assert!(feed["favicon"].is_null());
         assert!(feed["favicon_mime_type"].is_null());
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_declared_icon_falls_back_to_the_next_one() {
+        let (app, _database) = test_app("feeds-svg-icon").await;
+        let site = feed_site(false).await;
+
+        let (status, body) = create_feed(&app, &format!("{site}/feed-svg-icon.xml"), 0).await;
+
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let feed = body_json(&body);
+        assert_png_favicon(&feed);
     }
 
     #[tokio::test]
