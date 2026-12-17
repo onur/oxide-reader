@@ -82,7 +82,7 @@ export function NavCategories({
   selection: Selection;
   onSelect: (selection: Selection) => void;
 }) {
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const { categories, setCategories, feeds, setFeeds, error, setError, refreshFeed } = useLibrary();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [name, setName] = useState("");
@@ -95,6 +95,13 @@ export function NavCategories({
   const [feedDropTarget, setFeedDropTarget] = useState<DropTarget>(null);
   const [feedCategoryTarget, setFeedCategoryTarget] = useState<number | null>(null);
   const [editingFeed, setEditingFeed] = useState<Feed | null>(null);
+
+  function select(next: Selection) {
+    onSelect(next);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }
 
   function openAddDialog() {
     setName("");
@@ -462,7 +469,7 @@ export function NavCategories({
         <SidebarMenuItem>
           <SidebarMenuButton
             isActive={selection.kind === "all"}
-            onClick={() => onSelect({ kind: "all" })}
+            onClick={() => select({ kind: "all" })}
           >
             <InboxIcon />
             <span>All entries</span>
@@ -471,7 +478,7 @@ export function NavCategories({
         <SidebarMenuItem>
           <SidebarMenuButton
             isActive={selection.kind === "favorites"}
-            onClick={() => onSelect({ kind: "favorites" })}
+            onClick={() => select({ kind: "favorites" })}
           >
             <StarIcon />
             <span>Favorites</span>
@@ -516,7 +523,7 @@ export function NavCategories({
               <SidebarMenuButton
                 className="cursor-grab active:cursor-grabbing"
                 isActive={selection.kind === "category" && selection.id === category.id}
-                onClick={() => onSelect({ kind: "category", id: category.id, name: category.name })}
+                onClick={() => select({ kind: "category", id: category.id, name: category.name })}
                 onDragOver={(event) => {
                   if (draggedFeedId !== null) {
                     handleFeedCategoryDragOver(event, category.id);
@@ -601,7 +608,7 @@ export function NavCategories({
                         )}
                         isActive={selection.kind === "feed" && selection.id === feed.id}
                         onClick={() =>
-                          onSelect({
+                          select({
                             kind: "feed",
                             id: feed.id,
                             title: feed.title ?? feed.url,
