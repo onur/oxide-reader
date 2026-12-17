@@ -403,6 +403,7 @@ describe("App", () => {
         },
       },
     });
+    expect(api.GET).not.toHaveBeenCalledWith("/api/feeds");
   });
 
   it("remembers the collapsed sidebar across loads", async () => {
@@ -677,11 +678,11 @@ describe("App", () => {
     );
   });
 
-  it("ignores a stale background feed reload after a newer refresh", async () => {
+  it("ignores a stale feed reload after a newer explicit refresh", async () => {
     const failedFeed = { ...feeds[0], refresh_error_message: "old error" };
     const cleanFeed = { ...feeds[0], refresh_error_message: null };
     let feedRequests = 0;
-    let resolveBackground: (value: { data: unknown[] }) => void = () => {};
+    let resolveStaleReload: (value: { data: unknown[] }) => void = () => {};
     vi.mocked(api.GET).mockImplementation(((path: string) => {
       if (path === "/api/categories") {
         return Promise.resolve({ data: categories });
@@ -692,7 +693,7 @@ describe("App", () => {
           return Promise.resolve({ data: [failedFeed] });
         }
         return new Promise((resolve) => {
-          resolveBackground = resolve as (value: { data: unknown[] }) => void;
+          resolveStaleReload = resolve as (value: { data: unknown[] }) => void;
         });
       }
       if (path === "/api/entries") {
@@ -700,37 +701,41 @@ describe("App", () => {
       }
       return Promise.resolve({ data: undefined });
     }) as never);
-    vi.mocked(api.POST).mockResolvedValue({ data: cleanFeed } as never);
+    vi.mocked(api.POST)
+      .mockResolvedValueOnce({ error: { error: "could not refresh feed." } } as never)
+      .mockResolvedValueOnce({ data: cleanFeed } as never);
 
     const { container } = await render(<App />);
     expect(container.querySelector('[aria-label="Refresh failed: old error"]')).not.toBeNull();
 
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-    });
-    const trigger = container.querySelector<HTMLButtonElement>(
-      '[data-slot="sidebar-menu-sub-item"] button[aria-haspopup="menu"]',
-    );
-    await act(async () => {
-      trigger?.click();
-    });
-    const refresh = [
-      ...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]'),
-    ].find((item) => item.textContent === "Refresh");
-    await act(async () => {
-      refresh?.click();
-    });
-    await act(async () => {});
+    const clickRefresh = async () => {
+      const trigger = container.querySelector<HTMLButtonElement>(
+        '[data-slot="sidebar-menu-sub-item"] button[aria-haspopup="menu"]',
+      );
+      await act(async () => {
+        trigger?.click();
+      });
+      const refresh = [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]'),
+      ].find((item) => item.textContent === "Refresh");
+      await act(async () => {
+        refresh?.click();
+      });
+      await act(async () => {});
+    };
+
+    await clickRefresh();
+    await clickRefresh();
     expect(container.querySelector('[aria-label^="Refresh failed"]')).toBeNull();
 
     await act(async () => {
-      resolveBackground({ data: [failedFeed] });
+      resolveStaleReload({ data: [failedFeed] });
     });
     await act(async () => {});
     expect(container.querySelector('[aria-label^="Refresh failed"]')).toBeNull();
   });
 
-  it("polls feeds while visible and refetches them on focus and visibility", async () => {
+  it("does not refetch feeds or entries on an interval, focus, or visibility change", async () => {
     vi.useFakeTimers();
     let visibility: DocumentVisibilityState = "visible";
     Object.defineProperty(document, "visibilityState", {
@@ -753,44 +758,28 @@ describe("App", () => {
 
     try {
       const { container } = await render(<App />);
-      expect(container.querySelector('[aria-label^="Refresh failed"]')).toBeNull();
+      vi.mocked(api.GET).mockClear();
 
-      const failedFeed = {
-        ...feeds[0],
-        refresh_error_message: "could not fetch feed: timeout",
-      };
-      currentFeeds = [failedFeed];
+      currentFeeds = [{ ...feeds[0], refresh_error_message: "could not fetch feed: timeout" }];
       await act(async () => {
         vi.advanceTimersByTime(60_000);
       });
-      await act(async () => {});
-      expect(
-        container.querySelector('[aria-label="Refresh failed: could not fetch feed: timeout"]'),
-      ).not.toBeNull();
-
-      vi.mocked(api.GET).mockClear();
       visibility = "hidden";
       await act(async () => {
         vi.advanceTimersByTime(60_000);
       });
-      expect(api.GET).not.toHaveBeenCalledWith("/api/feeds");
-
-      currentFeeds = feeds;
       visibility = "visible";
       await act(async () => {
         document.dispatchEvent(new Event("visibilitychange"));
       });
-      await act(async () => {});
-      expect(container.querySelector('[aria-label^="Refresh failed"]')).toBeNull();
-
-      currentFeeds = [failedFeed];
       await act(async () => {
         window.dispatchEvent(new Event("focus"));
       });
       await act(async () => {});
-      expect(
-        container.querySelector('[aria-label="Refresh failed: could not fetch feed: timeout"]'),
-      ).not.toBeNull();
+
+      expect(api.GET).not.toHaveBeenCalledWith("/api/feeds");
+      expect(api.GET).not.toHaveBeenCalledWith("/api/entries");
+      expect(container.querySelector('[aria-label^="Refresh failed"]')).toBeNull();
     } finally {
       vi.useRealTimers();
       Reflect.deleteProperty(document, "visibilityState");
