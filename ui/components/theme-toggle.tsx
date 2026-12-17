@@ -8,7 +8,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import {
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar";
 import { type Theme, useTheme } from "@/src/theme";
 
 function isTheme(value: unknown): value is Theme {
@@ -17,6 +22,7 @@ function isTheme(value: unknown): value is Theme {
 
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
+  const { isMobile } = useSidebar();
 
   return (
     <SidebarMenu>
@@ -26,7 +32,7 @@ export function ThemeToggle() {
             <SunMoonIcon />
             <span>Theme</span>
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="end" className="w-fit">
+          <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" className="w-fit">
             <DropdownMenuRadioGroup
               value={theme}
               onValueChange={(value) => {

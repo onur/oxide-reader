@@ -118,4 +118,38 @@ describe("theme", () => {
 
     third.unmount();
   });
+
+  it("opens the theme menu inside the mobile sidebar", async () => {
+    mockGets({ entries: [] });
+    mockSystemTheme(false);
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 375 });
+
+    try {
+      await render(<App />);
+
+      const toggle = document.querySelector<HTMLButtonElement>('[data-slot="sidebar-trigger"]');
+      expect(toggle).not.toBeNull();
+      await act(async () => {
+        toggle?.click();
+      });
+
+      const trigger = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes("Theme"),
+      );
+      expect(trigger).not.toBeUndefined();
+      await act(async () => {
+        trigger?.click();
+      });
+
+      const content = document.querySelector('[data-slot="dropdown-menu-content"]');
+      expect(content?.getAttribute("data-side")).toBe("top");
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      });
+    }
+  });
 });
