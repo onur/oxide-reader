@@ -11,15 +11,12 @@ import { onCategoryAdded } from "./category-events";
 import { announceFeedRefreshed, type Feed, onFeedAdded } from "./feed-events";
 import { type Category, LibraryContext } from "./library";
 
-/// How often the feed list is reloaded while the tab is visible.
-const FEED_POLL_INTERVAL_MS = 60_000;
-
 function errorMessage(error: { error: string } | undefined, fallback: string) {
   return error?.error ?? fallback;
 }
 
-/// Loads the feeds and categories, keeps them fresh in the background, and
-/// shares a single copy between the sidebar and the entry list.
+/// Loads the feeds and categories and shares a single copy between the sidebar
+/// and the entry list. Updates come from explicit actions only.
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [feeds, setFeedsState] = useState<Feed[]>([]);
@@ -99,49 +96,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       removeFeedAddedListener();
     };
   }, [setFeeds]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let inFlight = false;
-
-    function refetchFeeds() {
-      if (inFlight) {
-        return;
-      }
-      inFlight = true;
-      const generation = ++feedsGeneration.current;
-      api
-        .GET("/api/feeds")
-        .then(({ data }) => {
-          if (!cancelled && data && feedsGeneration.current === generation) {
-            setFeedsState(data);
-          }
-        })
-        .catch(() => {
-          // Keep the last loaded feeds when a background refresh fails.
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    }
-
-    function refetchWhenVisible() {
-      if (document.visibilityState === "visible") {
-        refetchFeeds();
-      }
-    }
-
-    const timer = window.setInterval(refetchWhenVisible, FEED_POLL_INTERVAL_MS);
-    window.addEventListener("focus", refetchFeeds);
-    document.addEventListener("visibilitychange", refetchWhenVisible);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refetchFeeds);
-      document.removeEventListener("visibilitychange", refetchWhenVisible);
-    };
-  }, []);
 
   async function refreshFeed(feed: Feed) {
     setError(null);
