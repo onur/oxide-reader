@@ -275,6 +275,51 @@ describe("App", () => {
     );
   });
 
+  it("closes the mobile sidebar when a feed is selected", async () => {
+    mockGets({ categories, feeds });
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 375 });
+
+    try {
+      await render(<App />);
+
+      const toggle = document.querySelector<HTMLButtonElement>('[data-slot="sidebar-trigger"]');
+      expect(toggle).not.toBeNull();
+      await act(async () => {
+        toggle?.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      const sheet = document.querySelector('[data-mobile="true"]');
+      expect(sheet).not.toBeNull();
+
+      const feedButton = [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="sidebar-menu-button"]'),
+      ].find((button) => button.textContent?.includes("Rust Blog"));
+      expect(feedButton).not.toBeUndefined();
+      await act(async () => {
+        feedButton?.click();
+      });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(document.querySelector('[data-mobile="true"]')).toBeNull();
+      expect(document.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe(
+        "Rust Blog",
+      );
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      });
+    }
+  });
+
   it("filters entries by read state from the header", async () => {
     mockGets({ categories, feeds });
 
