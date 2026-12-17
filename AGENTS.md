@@ -15,7 +15,7 @@
 - Biome formats JS/TS/JSON with 2-space indent and 100-column lines; Markdown is excluded.
 
 ## Testing instructions
-- CI is defined in `.forgejo/workflows/ci.yml` and runs on pull requests targeting `main`; run the same steps locally before pushing.
+- CI is defined in `.github/workflows/ci.yml` and runs on pull requests targeting `main`; run the same steps locally before pushing.
 - `pnpm check` runs Biome lint and format checks, then every package's lint script (`pnpm lint`), including Oxlint for the UI; `pnpm format` applies the Biome fixes.
 - `pnpm typecheck` runs each package's typecheck (the UI uses `tsc -b`); `pnpm test` runs each package's Vitest suite; `pnpm --filter ui build` builds the UI with `tsc -b && vite build`.
 - `cargo test --workspace` runs the Rust tests, which live in `#[cfg(test)]` modules and use `tower::ServiceExt::oneshot` against the router.
