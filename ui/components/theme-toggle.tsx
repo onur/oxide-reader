@@ -27,7 +27,7 @@ export function ThemeToggle() {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<SidebarMenuButton />}>
             <SunMoonIcon />
             <span>Theme</span>

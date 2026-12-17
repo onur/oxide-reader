@@ -153,7 +153,7 @@ function Reader() {
           </div>
           <div className="ml-auto flex items-center gap-2 px-4">
             <ButtonGroup aria-label="Entry controls">
-              <DropdownMenu>
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger
                   render={
                     <Button

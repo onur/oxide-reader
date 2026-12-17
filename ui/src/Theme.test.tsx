@@ -142,8 +142,13 @@ describe("theme", () => {
         trigger?.click();
       });
 
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
       const content = document.querySelector('[data-slot="dropdown-menu-content"]');
       expect(content?.getAttribute("data-side")).toBe("top");
+      expect(document.documentElement.style.overflowY).not.toBe("hidden");
     } finally {
       Object.defineProperty(window, "innerWidth", {
         configurable: true,
