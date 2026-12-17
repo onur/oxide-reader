@@ -1,11 +1,12 @@
 FROM node:26-alpine AS ui
+ARG VITE_APP_VERSION
 WORKDIR /app
 RUN npm install --global corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY ui/package.json ./ui/
 RUN pnpm install --frozen-lockfile
 COPY ui ./ui
-RUN pnpm --filter ui build
+RUN VITE_APP_VERSION="$VITE_APP_VERSION" pnpm --filter ui build
 
 FROM rust:1.100-alpine3.24 AS api
 WORKDIR /app
