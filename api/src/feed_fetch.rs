@@ -1,17 +1,16 @@
 //! Fetches a feed and the details a newly added feed starts with.
 //!
 //! The feed itself is required: if it cannot be downloaded or parsed the create
-//! request fails. The favicon is best effort — a site that has none, or does not
-//! answer the icon request, still produces a feed.
+//! request fails. The favicon is best effort — a site that has none, does not
+//! answer the icon request, or serves an image that cannot be converted to PNG
+//! still produces a feed.
 
-use std::{sync::LazyLock, time::Duration};
+use std::{io::Cursor, sync::LazyLock, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use feed_rs::parser;
-use reqwest::{
-    Client, Response, Url,
-    header::{CONTENT_TYPE, USER_AGENT},
-};
+use image::{ImageFormat, ImageReader, Limits};
+use reqwest::{Client, Response, Url, header::USER_AGENT};
 use scraper::{Html, Selector};
 
 use crate::{
@@ -27,6 +26,12 @@ pub(crate) const FEED_LIMIT_MB: usize = 10;
 pub(crate) const FEED_LIMIT: usize = FEED_LIMIT_MB * 1024 * 1024;
 /// The largest site page or icon accepted; both are best effort.
 const ASSET_LIMIT: usize = 256 * 1024;
+/// The largest favicon dimension stored; the UI shows icons at 16px.
+const FAVICON_MAX_DIMENSION: u32 = 64;
+/// The largest source favicon dimension decoded, to bound decoder memory.
+const FAVICON_DECODE_MAX_DIMENSION: u32 = 4096;
+/// The most memory one favicon conversion may allocate.
+const FAVICON_MAX_ALLOC: u64 = 64 * 1024 * 1024;
 /// The favicon must not extend the create request's latency much.
 const FAVICON_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -82,8 +87,8 @@ pub(crate) async fn fetch(url: &str, user_agent: Option<&str>) -> Result<FeedDet
             .description
             .as_ref()
             .map(|description| description.content.clone()),
-        favicon: favicon.as_ref().map(|(favicon, _)| favicon.clone()),
-        favicon_mime_type: favicon.map(|(_, mime_type)| mime_type),
+        favicon_mime_type: favicon.as_ref().map(|_| "image/png".to_owned()),
+        favicon,
         entries: feed_entries(&feed),
     })
 }
@@ -201,14 +206,16 @@ fn feed_site_url(feed: &feed_rs::model::Feed, feed_url: &str) -> Option<String> 
         .map(|url| url.to_string())
 }
 
-/// The base64 encoded favicon of `site_url` and its MIME type, if the site has
-/// one that can be downloaded. A declared icon that cannot be read falls back
-/// to `/favicon.ico`.
-async fn fetch_favicon(site_url: &str) -> Option<(String, String)> {
+/// The base64 encoded PNG favicon of `site_url`, if the site has one that can
+/// be downloaded and converted. Declared icons are tried in document order,
+/// then `/favicon.ico`.
+async fn fetch_favicon(site_url: &str) -> Option<String> {
     let site = Url::parse(site_url).ok()?;
     let mut candidates = Vec::new();
-    if let Some(icon_url) = declared_icon(&site).await {
-        candidates.push(icon_url);
+    for icon_url in declared_icons(&site).await {
+        if !candidates.contains(&icon_url) {
+            candidates.push(icon_url);
+        }
     }
     if let Ok(fallback) = site.join("/favicon.ico")
         && !candidates.contains(&fallback)
@@ -224,29 +231,35 @@ async fn fetch_favicon(site_url: &str) -> Option<(String, String)> {
     None
 }
 
-/// The http(s) icon the site declares in its HTML.
-async fn declared_icon(site: &Url) -> Option<Url> {
-    let response = HTTP
+/// The http(s) icons the site declares in its HTML, in document order.
+async fn declared_icons(site: &Url) -> Vec<Url> {
+    let response = match HTTP
         .get(site.clone())
         .send()
         .await
-        .ok()?
-        .error_for_status()
-        .ok()?;
-    let body = read_capped(response, ASSET_LIMIT).await.ok().flatten()?;
+        .and_then(reqwest::Response::error_for_status)
+    {
+        Ok(response) => response,
+        Err(_) => return Vec::new(),
+    };
+    let Some(body) = read_capped(response, ASSET_LIMIT).await.ok().flatten() else {
+        return Vec::new();
+    };
     let document = Html::parse_document(&String::from_utf8_lossy(&body));
     let selector = Selector::parse(r#"link[rel~="icon"], link[rel="apple-touch-icon"]"#)
         .expect("the icon selector is valid");
-    let href = document
-        .select(&selector)
-        .find_map(|element| element.value().attr("href"))?;
-    let icon_url = site.join(href).ok()?;
 
-    matches!(icon_url.scheme(), "http" | "https").then_some(icon_url)
+    document
+        .select(&selector)
+        .filter_map(|element| element.value().attr("href"))
+        .filter_map(|href| site.join(href).ok())
+        .filter(|icon_url| matches!(icon_url.scheme(), "http" | "https"))
+        .collect()
 }
 
-/// Downloads and encodes one icon URL.
-async fn fetch_icon(icon_url: &Url) -> Option<(String, String)> {
+/// Downloads one icon URL and converts it to a base64 encoded PNG, returning
+/// `None` when it cannot be decoded or converted.
+async fn fetch_icon(icon_url: &Url) -> Option<String> {
     let response = HTTP
         .get(icon_url.clone())
         .send()
@@ -254,27 +267,93 @@ async fn fetch_icon(icon_url: &Url) -> Option<(String, String)> {
         .ok()?
         .error_for_status()
         .ok()?;
-    let header = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .map(str::trim);
-    let mime_type = header
-        .filter(|mime_type| mime_type.starts_with("image/"))
-        .or_else(|| mime_guess::from_path(icon_url.path()).first_raw())
-        .map(str::to_owned)?;
     let bytes = read_capped(response, ASSET_LIMIT).await.ok().flatten()?;
-    if bytes.is_empty() {
-        return None;
+    let png = convert_to_png(&bytes)?;
+
+    Some(STANDARD.encode(png))
+}
+
+/// Decodes any supported image format in `bytes`, scales it down to fit
+/// [`FAVICON_MAX_DIMENSION`], and encodes it as PNG.
+fn convert_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(FAVICON_DECODE_MAX_DIMENSION);
+    limits.max_image_height = Some(FAVICON_DECODE_MAX_DIMENSION);
+    limits.max_alloc = Some(FAVICON_MAX_ALLOC);
+    reader.limits(limits);
+    let mut image = reader.decode().ok()?;
+    if image.width() > FAVICON_MAX_DIMENSION || image.height() > FAVICON_MAX_DIMENSION {
+        image = image.resize(
+            FAVICON_MAX_DIMENSION,
+            FAVICON_MAX_DIMENSION,
+            image::imageops::FilterType::Lanczos3,
+        );
     }
 
-    Some((STANDARD.encode(bytes), mime_type))
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .ok()?;
+    (png.len() <= ASSET_LIMIT).then_some(png)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{DynamicImage, Rgb, RgbImage, Rgba, RgbaImage};
+
+    #[test]
+    fn favicons_are_converted_to_png() {
+        let rgb = DynamicImage::ImageRgb8(RgbImage::from_pixel(2, 2, Rgb([12, 34, 56])));
+        let rgba = DynamicImage::ImageRgba8(RgbaImage::from_pixel(2, 2, Rgba([12, 34, 56, 255])));
+        for (format, icon) in [
+            (ImageFormat::Ico, &rgba),
+            (ImageFormat::Gif, &rgba),
+            (ImageFormat::Jpeg, &rgb),
+            (ImageFormat::WebP, &rgba),
+            (ImageFormat::Bmp, &rgb),
+        ] {
+            let mut input = Cursor::new(Vec::new());
+            icon.write_to(&mut input, format)
+                .unwrap_or_else(|error| panic!("the {format:?} test icon encodes: {error}"));
+
+            let png = convert_to_png(input.get_ref())
+                .unwrap_or_else(|| panic!("the {format:?} icon converts"));
+
+            assert_eq!(
+                image::guess_format(&png).ok(),
+                Some(ImageFormat::Png),
+                "{format:?}"
+            );
+            let decoded = image::load_from_memory(&png).expect("the converted PNG decodes");
+            assert_eq!((decoded.width(), decoded.height()), (2, 2), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn large_favicons_are_downscaled() {
+        let icon = DynamicImage::ImageRgb8(RgbImage::from_pixel(128, 64, Rgb([12, 34, 56])));
+        let mut input = Cursor::new(Vec::new());
+        icon.write_to(&mut input, ImageFormat::Png)
+            .expect("the test icon encodes");
+
+        let png = convert_to_png(input.get_ref()).expect("the icon converts");
+
+        let decoded = image::load_from_memory(&png).expect("the converted PNG decodes");
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (FAVICON_MAX_DIMENSION, FAVICON_MAX_DIMENSION / 2)
+        );
+    }
+
+    #[test]
+    fn unreadable_favicons_do_not_convert() {
+        assert!(convert_to_png(b"not an image").is_none());
+        assert!(convert_to_png(&[]).is_none());
+    }
 
     #[test]
     fn entries_are_mapped_and_content_is_sanitized() {

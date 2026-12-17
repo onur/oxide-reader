@@ -217,8 +217,15 @@ mod tests {
         (app(Arc::clone(&database)), temporary, database)
     }
 
-    /// A favicon the mock site serves, used to prove it was read and encoded.
-    const FAVICON: &[u8] = b"not a real icon, only the response body matters";
+    /// A real 1x1 PNG the mock site serves, used to prove it was read and
+    /// converted.
+    const FAVICON: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
+        0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 224, 81, 178, 0, 0,
+        0, 164, 0, 103, 152, 208, 224, 152, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    /// Bytes that claim to be a PNG but cannot be decoded.
+    const INVALID_FAVICON: &[u8] = b"not a real icon, only the response body matters";
 
     async fn mock_index(State(site): State<String>) -> impl IntoResponse {
         Html(format!(
@@ -348,6 +355,42 @@ mod tests {
         ))
     }
 
+    async fn mock_feed_with_invalid_icon(State(site): State<String>) -> impl IntoResponse {
+        feed_response(&site, "/invalid-icon")
+    }
+
+    async fn mock_site_with_invalid_icon(State(site): State<String>) -> impl IntoResponse {
+        Html(format!(
+            r#"<!doctype html><html><head>
+               <link rel="icon" href="{site}/invalid.png">
+               </head></html>"#
+        ))
+    }
+
+    async fn mock_invalid_favicon() -> impl IntoResponse {
+        ([(CONTENT_TYPE, "image/png")], INVALID_FAVICON)
+    }
+
+    async fn mock_feed_with_svg_icon(State(site): State<String>) -> impl IntoResponse {
+        feed_response(&site, "/svg-icon")
+    }
+
+    async fn mock_site_with_svg_icon(State(site): State<String>) -> impl IntoResponse {
+        Html(format!(
+            r#"<!doctype html><html><head>
+               <link rel="icon" type="image/svg+xml" href="{site}/icon.svg">
+               <link rel="apple-touch-icon" href="{site}/favicon.png">
+               </head></html>"#
+        ))
+    }
+
+    async fn mock_svg_icon() -> impl IntoResponse {
+        (
+            [(CONTENT_TYPE, "image/svg+xml")],
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>"#,
+        )
+    }
+
     /// A website serving a feed, its HTML page, and optionally a favicon, on a
     /// port the system picks so tests never depend on a fixed port or network.
     async fn feed_site(with_favicon: bool) -> String {
@@ -399,6 +442,21 @@ mod tests {
                 axum::routing::get(mock_site_with_broken_icon),
             )
             .route("/broken.png", axum::routing::get(mock_missing))
+            .route(
+                "/feed-invalid-icon.xml",
+                axum::routing::get(mock_feed_with_invalid_icon),
+            )
+            .route(
+                "/invalid-icon",
+                axum::routing::get(mock_site_with_invalid_icon),
+            )
+            .route("/invalid.png", axum::routing::get(mock_invalid_favicon))
+            .route(
+                "/feed-svg-icon.xml",
+                axum::routing::get(mock_feed_with_svg_icon),
+            )
+            .route("/svg-icon", axum::routing::get(mock_site_with_svg_icon))
+            .route("/icon.svg", axum::routing::get(mock_svg_icon))
             .route("/{*path}", axum::routing::get(mock_feed))
             .with_state(site.clone());
         tokio::spawn(async move {
@@ -407,6 +465,19 @@ mod tests {
                 .expect("the mock site serves");
         });
         site
+    }
+
+    /// Asserts the feed carries a valid base64 PNG favicon.
+    fn assert_png_favicon(feed: &Value) {
+        assert_eq!(feed["favicon_mime_type"], "image/png");
+        let encoded = feed["favicon"].as_str().expect("a favicon");
+        let bytes = STANDARD.decode(encoded).expect("base64 favicon");
+        assert_eq!(
+            image::guess_format(&bytes).ok(),
+            Some(image::ImageFormat::Png)
+        );
+        let favicon = image::load_from_memory(&bytes).expect("the favicon decodes");
+        assert_eq!((favicon.width(), favicon.height()), (1, 1));
     }
 
     /// A `GET` request for `path`, without a body.
@@ -785,8 +856,7 @@ mod tests {
         assert_eq!(feed["title"], "Example Feed");
         assert_eq!(feed["site_url"], format!("{site}/"));
         assert_eq!(feed["description"], "A test feed");
-        assert_eq!(feed["favicon_mime_type"], "image/png");
-        assert_eq!(feed["favicon"], STANDARD.encode(FAVICON));
+        assert_png_favicon(&feed);
 
         let id = feed["id"].as_i64().expect("an id");
         let (status, body) = send(&app, empty(Method::DELETE, &format!("/api/feeds/{id}"))).await;
@@ -1562,8 +1632,7 @@ mod tests {
             String::from_utf8_lossy(&body)
         );
         let feed = body_json(&body);
-        assert_eq!(feed["favicon"], STANDARD.encode(FAVICON));
-        assert_eq!(feed["favicon_mime_type"], "image/png");
+        assert_png_favicon(&feed);
     }
 
     #[tokio::test]
@@ -1580,8 +1649,42 @@ mod tests {
             String::from_utf8_lossy(&body)
         );
         let feed = body_json(&body);
-        assert_eq!(feed["favicon"], STANDARD.encode(FAVICON));
-        assert_eq!(feed["favicon_mime_type"], "image/png");
+        assert_png_favicon(&feed);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_favicon_is_stored_as_null() {
+        let (app, _database) = test_app("feeds-invalid-icon").await;
+        let site = feed_site(false).await;
+
+        let (status, body) = create_feed(&app, &format!("{site}/feed-invalid-icon.xml"), 0).await;
+
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let feed = body_json(&body);
+        assert!(feed["favicon"].is_null());
+        assert!(feed["favicon_mime_type"].is_null());
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_declared_icon_falls_back_to_the_next_one() {
+        let (app, _database) = test_app("feeds-svg-icon").await;
+        let site = feed_site(false).await;
+
+        let (status, body) = create_feed(&app, &format!("{site}/feed-svg-icon.xml"), 0).await;
+
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
+        let feed = body_json(&body);
+        assert_png_favicon(&feed);
     }
 
     #[tokio::test]
