@@ -286,6 +286,10 @@ describe("App", () => {
     await act(async () => {
       filter?.click();
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.documentElement.style.overflowY).not.toBe("hidden");
     const unread = [
       ...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-radio-item"]'),
     ].find((item) => item.textContent === "Unread");
