@@ -19,6 +19,7 @@ describe("index.html", () => {
       '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />',
     );
     expect(html).toContain('<meta name="theme-color" content="#ffffff" />');
+    expect(html).toContain('<meta name="mobile-web-app-capable" content="yes" />');
     expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />');
     expect(html).toContain('setAttribute("content", dark ? "#0a0a0a" : "#ffffff")');
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Oxide" />');

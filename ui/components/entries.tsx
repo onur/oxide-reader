@@ -396,12 +396,12 @@ export function Entries({
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Open ${entry.title ?? entry.url} in a new window`}
-                    className="flex shrink-0 items-center pr-3 text-muted-foreground hover:text-foreground"
+                    className="hidden shrink-0 items-center pr-3 text-muted-foreground hover:text-foreground md:flex"
                   >
                     <ExternalLinkIcon className="size-4" />
                   </a>
                 ) : (
-                  <span aria-hidden="true" className="mr-3 size-4 shrink-0" />
+                  <span aria-hidden="true" className="mr-3 hidden size-4 shrink-0 md:block" />
                 )}
                 <button
                   type="button"
