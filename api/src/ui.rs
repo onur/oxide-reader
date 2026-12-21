@@ -26,6 +26,23 @@ const API_PREFIX: &str = "/api/";
 #[cfg(any(not(debug_assertions), test))]
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
+/// Feed contents are sanitized and entry images may come from any feed site, so
+/// images are allowed broadly while scripts, styles and connections stay local.
+/// The inline theme bootstrap in `ui/index.html` is allowed by its SHA-256 hash;
+/// update the hash here if that script changes.
+#[cfg(any(not(debug_assertions), test))]
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
+    script-src 'self' 'sha256-vdkUxkbvCHxV7CeBR6IC4fBDQ8KYk6nfy56VpZNzuEI='; \
+    style-src 'self'; img-src 'self' data: http: https:; font-src 'self'; \
+    connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; \
+    form-action 'self'; frame-ancestors 'none'";
+
+/// The security policy applies only to the HTML shell, not assets or the API.
+#[cfg(any(not(debug_assertions), test))]
+fn content_security_policy(asset: &str) -> Option<&'static str> {
+    (asset == "index.html").then_some(CONTENT_SECURITY_POLICY)
+}
+
 /// Fallback handler for every request no explicit route matched.
 pub(crate) async fn serve(method: Method, uri: Uri) -> Result<Response> {
     let path = uri.path();
@@ -114,6 +131,12 @@ fn asset_response(asset: &str, bytes: Vec<u8>) -> Response {
         header::CACHE_CONTROL,
         HeaderValue::from_static(cache_control(asset)),
     );
+    if let Some(policy) = content_security_policy(asset) {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(policy),
+        );
+    }
     response
 }
 
@@ -211,6 +234,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_shell_policy_restricts_scripts_object_and_framing() {
+        assert!(CONTENT_SECURITY_POLICY.contains("default-src 'self'"));
+        assert!(
+            CONTENT_SECURITY_POLICY.contains(
+                "script-src 'self' 'sha256-vdkUxkbvCHxV7CeBR6IC4fBDQ8KYk6nfy56VpZNzuEI='"
+            )
+        );
+        assert!(CONTENT_SECURITY_POLICY.contains("object-src 'none'"));
+        assert!(CONTENT_SECURITY_POLICY.contains("base-uri 'self'"));
+        assert!(CONTENT_SECURITY_POLICY.contains("frame-ancestors 'none'"));
+        assert!(!CONTENT_SECURITY_POLICY.contains("unsafe-inline"));
+        assert!(!CONTENT_SECURITY_POLICY.contains("unsafe-eval"));
+    }
+
+    #[test]
+    fn only_the_shell_gets_the_security_policy() {
+        assert_eq!(
+            content_security_policy("index.html"),
+            Some(CONTENT_SECURITY_POLICY)
+        );
+        for asset in [
+            "assets/index-abc123.js",
+            "sw.js",
+            "manifest.webmanifest",
+            "favicon.svg",
+        ] {
+            assert_eq!(content_security_policy(asset), None, "{asset}");
+        }
+    }
+
     #[cfg(not(debug_assertions))]
     #[test]
     fn content_types_follow_the_file_extension() {
@@ -302,6 +356,13 @@ mod tests {
         assert_eq!(
             response.headers().get(header::CACHE_CONTROL).unwrap(),
             "no-cache"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .unwrap(),
+            CONTENT_SECURITY_POLICY
         );
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(body.starts_with(b"<!doctype html>"), "shell is index.html");
