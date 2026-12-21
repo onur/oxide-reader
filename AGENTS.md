@@ -26,6 +26,5 @@
 - Add or update tests for the code you change, even if nobody asked.
 
 ## PR instructions
-- Title format: `PAMP-<issue-number> <Imperative summary>`, for example `PAMP-86 Add API client`.
 - Keep an API change and the regenerated `ui/src/api.generated.d.ts` in the same commit.
 - Before committing, run `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm --filter ui build`, `cargo fmt --all --check`, and `cargo clippy --workspace --all-targets -- -D warnings`; add `pnpm check:api` when the API changed.
