@@ -435,6 +435,8 @@ describe("Entries", () => {
     expect(link?.getAttribute("href")).toBe("https://example.com/first");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noreferrer");
+    expect(link?.className).toContain("hidden");
+    expect(link?.className).toContain("md:flex");
   });
 
   it("orders the star, source, link, and title in each row", async () => {
@@ -464,6 +466,7 @@ describe("Entries", () => {
     expect(container.querySelector('a[href="https://example.com/first"]')).toBeNull();
     const spacer = container.querySelector<HTMLSpanElement>('span[aria-hidden="true"]');
     expect(spacer?.className).toContain("size-4");
+    expect(spacer?.className).toContain("hidden");
   });
 
   it("marks an entry as a favorite when its star is clicked", async () => {
