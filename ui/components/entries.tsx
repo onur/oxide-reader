@@ -1,7 +1,7 @@
 // biome-ignore-all lint/security/noDangerouslySetInnerHtml: the API sanitizes entry content before storing it
 "use client";
 
-import { InboxIcon, RssIcon, StarIcon, TriangleAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, InboxIcon, RssIcon, StarIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -362,6 +362,17 @@ export function Entries({
               >
                 <button
                   type="button"
+                  aria-label={entry.favorite ? "Remove from favorites" : "Add to favorites"}
+                  aria-pressed={entry.favorite}
+                  className="flex shrink-0 cursor-pointer items-center pr-3 text-muted-foreground hover:text-foreground"
+                  onClick={() => void toggleFavorite(entry)}
+                >
+                  <StarIcon
+                    className={cn("size-4", entry.favorite && "fill-current text-primary")}
+                  />
+                </button>
+                <button
+                  type="button"
                   aria-label={`Show entries from ${feed?.title ?? feed?.url ?? "feed"}`}
                   className="flex w-8 shrink-0 cursor-pointer items-center py-3 pr-4 text-left md:w-50"
                   onClick={() => {
@@ -379,6 +390,19 @@ export function Entries({
                 >
                   <Source feed={feed} />
                 </button>
+                {entry.url ? (
+                  <a
+                    href={entry.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open ${entry.title ?? entry.url} in a new window`}
+                    className="flex shrink-0 items-center pr-3 text-muted-foreground hover:text-foreground"
+                  >
+                    <ExternalLinkIcon className="size-4" />
+                  </a>
+                ) : (
+                  <span aria-hidden="true" className="mr-3 size-4 shrink-0" />
+                )}
                 <button
                   type="button"
                   aria-expanded={expanded}
@@ -408,17 +432,6 @@ export function Entries({
                       {relativeTime(publishedAt, now)}
                     </time>
                   ) : null}
-                </button>
-                <button
-                  type="button"
-                  aria-label={entry.favorite ? "Remove from favorites" : "Add to favorites"}
-                  aria-pressed={entry.favorite}
-                  className="flex shrink-0 cursor-pointer items-center pl-4 text-muted-foreground hover:text-foreground"
-                  onClick={() => void toggleFavorite(entry)}
-                >
-                  <StarIcon
-                    className={cn("size-4", entry.favorite && "fill-current text-primary")}
-                  />
                 </button>
               </div>
               {expanded ? (

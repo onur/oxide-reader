@@ -427,6 +427,45 @@ describe("Entries", () => {
     });
   });
 
+  it("opens an entry's article url in a new window from its Link button", async () => {
+    mockEntries();
+    const { container } = await renderEntries();
+
+    const link = container.querySelector<HTMLAnchorElement>('a[href="https://example.com/first"]');
+    expect(link?.getAttribute("href")).toBe("https://example.com/first");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noreferrer");
+  });
+
+  it("orders the star, source, link, and title in each row", async () => {
+    mockEntries();
+    const { container } = await renderEntries();
+
+    const precedes = (a: Element | null, b: Element | null) =>
+      a !== null &&
+      b !== null &&
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const star = container.querySelector('button[aria-label="Add to favorites"]');
+    const source = container.querySelector('button[aria-label="Show entries from Rust Blog"]');
+    const link = container.querySelector('a[href="https://example.com/first"]');
+    const title = container.querySelector("button[aria-expanded]");
+
+    expect(precedes(star, source)).toBe(true);
+    expect(precedes(source, link)).toBe(true);
+    expect(precedes(link, title)).toBe(true);
+  });
+
+  it("reserves the link slot when an entry has no url", async () => {
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { entries: [{ ...entries[0], url: null }], next_cursor: null },
+    } as never);
+    const { container } = await renderEntries();
+
+    expect(container.querySelector('a[href="https://example.com/first"]')).toBeNull();
+    const spacer = container.querySelector<HTMLSpanElement>('span[aria-hidden="true"]');
+    expect(spacer?.className).toContain("size-4");
+  });
+
   it("marks an entry as a favorite when its star is clicked", async () => {
     mockEntries();
     vi.mocked(api.PATCH).mockResolvedValue({
