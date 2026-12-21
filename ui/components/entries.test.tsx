@@ -205,6 +205,32 @@ describe("Entries", () => {
     expect(container.textContent).not.toContain("Hello world");
   });
 
+  it("opens links inside entry content in a new window", async () => {
+    vi.mocked(api.GET).mockResolvedValue({
+      data: {
+        entries: [
+          {
+            ...entries[0],
+            content: '<p>See <a href="https://example.com/article">the article</a>.</p>',
+          },
+        ],
+        next_cursor: null,
+      },
+    } as never);
+
+    const { container } = await renderEntries();
+    const row = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    await act(async () => {
+      row?.click();
+    });
+
+    const link = container.querySelector<HTMLAnchorElement>(
+      'article a[href="https://example.com/article"]',
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   it("marks an entry as read when it is opened", async () => {
     mockEntries();
     const readEntry = { ...entries[0], read_at: "2026-12-14T12:00:00Z" };

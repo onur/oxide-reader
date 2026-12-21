@@ -459,6 +459,13 @@ export function Entries({
                       <div
                         className="mt-4 text-sm leading-relaxed [&_a]:text-primary [&_a]:underline [&_h1]:mt-6 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mt-6 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:mt-5 [&_h3]:text-lg [&_h3]:font-semibold [&_h4]:mt-4 [&_h4]:text-base [&_h4]:font-semibold [&_h5]:mt-4 [&_h5]:text-sm [&_h5]:font-semibold [&_h6]:mt-4 [&_h6]:text-sm [&_h6]:font-semibold [&_h6]:text-muted-foreground [&_img]:max-w-full [&_li]:mt-1 [&_ol]:mt-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mt-3 [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-6"
                         dangerouslySetInnerHTML={{ __html: entry.content }}
+                        ref={(el) => {
+                          // Sanitized feed HTML cannot carry attributes we trust, so force links out.
+                          el?.querySelectorAll("a").forEach((link) => {
+                            link.target = "_blank";
+                            link.rel = "noopener noreferrer";
+                          });
+                        }}
                       />
                     ) : (
                       <p className="mt-4 text-sm text-muted-foreground">
