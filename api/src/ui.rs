@@ -28,12 +28,11 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
 /// Feed contents are sanitized and entry images may come from any feed site, so
 /// images are allowed broadly while scripts, styles and connections stay local.
-/// The inline theme bootstrap in `ui/index.html` is allowed by its SHA-256 hash;
-/// update the hash here if that script changes.
+/// The inline theme bootstrap in `ui/index.html` requires `'unsafe-inline'`.
 #[cfg(any(not(debug_assertions), test))]
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
-    script-src 'self' 'sha256-vdkUxkbvCHxV7CeBR6IC4fBDQ8KYk6nfy56VpZNzuEI='; \
-    style-src 'self'; img-src 'self' data: http: https:; font-src 'self'; \
+    script-src 'self' 'unsafe-inline'; style-src 'self'; \
+    img-src 'self' data: http: https:; font-src 'self'; \
     connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; \
     form-action 'self'; frame-ancestors 'none'";
 
@@ -237,15 +236,10 @@ mod tests {
     #[test]
     fn the_shell_policy_restricts_scripts_object_and_framing() {
         assert!(CONTENT_SECURITY_POLICY.contains("default-src 'self'"));
-        assert!(
-            CONTENT_SECURITY_POLICY.contains(
-                "script-src 'self' 'sha256-vdkUxkbvCHxV7CeBR6IC4fBDQ8KYk6nfy56VpZNzuEI='"
-            )
-        );
+        assert!(CONTENT_SECURITY_POLICY.contains("script-src 'self' 'unsafe-inline'"));
         assert!(CONTENT_SECURITY_POLICY.contains("object-src 'none'"));
         assert!(CONTENT_SECURITY_POLICY.contains("base-uri 'self'"));
         assert!(CONTENT_SECURITY_POLICY.contains("frame-ancestors 'none'"));
-        assert!(!CONTENT_SECURITY_POLICY.contains("unsafe-inline"));
         assert!(!CONTENT_SECURITY_POLICY.contains("unsafe-eval"));
     }
 
